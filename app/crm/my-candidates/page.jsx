@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Phone, MessageCircle, MessageSquare, ChevronLeft, UserCheck, Sparkles } from "lucide-react";
+import { Phone, MessageCircle, MessageSquare, ChevronLeft, UserCheck, Sparkles, Eye } from "lucide-react";
 import { useCrmStore, normalizeEmail } from "@/lib/crm/store";
 import { waDigits } from "@/components/crm/profiles/ProfileCard";
 import { prettyPhone } from "@/components/crm/ui/CopyStaffButton";
 import UpdateAfterCall, { LastUpdateBadge } from "@/components/crm/ambassador/UpdateAfterCall";
 import AmbassadorTab from "@/components/crm/ambassador/AmbassadorTab";
+import ProfileDetailModal from "@/components/crm/profiles/ProfileDetailModal";
 
 // "המועמדים שלי" - רשימה אישית לכל אשת צוות, של המועמדים שהיא הנציגה
 // המלווה שלהם. מנהלת רואה את כל המשויכים, מקובצים לפי נציגה.
@@ -24,11 +25,18 @@ export default function MyCandidatesPage() {
   // הלשונית הפעילה. "אני כשגריר" אינה תלויה במועמדים כלל, ולכן היא עובדת
   // במלואה גם למנהלת וגם למי שאין לה אף מועמד משויך.
   const [tab, setTab] = useState("cands");
+  // צפייה מהירה: מזהה המועמד/ת שהחלון הצף פתוח עליו/ה. נשמר כמזהה ולא
+  // כאובייקט, כדי שהחלון יציג תמיד את הנתונים המעודכנים מהמאגר גם אם
+  // משהו נשמר בזמן שהוא פתוח.
+  const [previewId, setPreviewId] = useState(null);
   const myEmail = normalizeEmail(googleUser?.email);
   const mine = useMemo(
     () => candidates.filter((c) => c.contactStaffEmail && normalizeEmail(c.contactStaffEmail) === myEmail),
     [candidates, myEmail]
   );
+  // נשלף מחדש בכל ציור. אם המועמד/ת הוסר/ה מהרשימה בזמן שהחלון פתוח,
+  // התוצאה היא null והחלון פשוט נסגר במקום להישאר על נתונים שאינם קיימים.
+  const preview = previewId ? mine.find((c) => c.id === previewId) || null : null;
 
   if (role !== "staff" && role !== "admin") {
     return <p className="px-4 py-10 text-center text-sm text-[#7C6E60]">אזור זה זמין לצוות בלבד</p>;
@@ -84,12 +92,18 @@ export default function MyCandidatesPage() {
                 className="rounded-2xl border border-[#CCBDAB] bg-white p-3 shadow-[0_2px_10px_rgba(58,51,53,0.05)]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Link
-                    href={`/crm?openCandidate=${c.id}`}
-                    className="flex items-center gap-1 text-[13px] font-semibold text-[#844442]"
+                  {/* צפייה מהירה. נפתח חלון צף מעל המסך הזה: הלשונית,
+                      מקום הגלילה וכל מה שהוקלד בטופס העדכון נשארים
+                      בדיוק כפי שהם, כי אין כאן שום ניווט. */}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewId(c.id)}
+                    aria-label={`צפייה מהירה בפרטים של ${c.name}`}
+                    title="צפייה מהירה"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#CCBDAB] bg-white text-[#844442] transition active:scale-95"
                   >
-                    לכרטיס <ChevronLeft size={13} />
-                  </Link>
+                    <Eye size={17} strokeWidth={1.9} />
+                  </button>
                   <div className="min-w-0 text-right">
                     <p className="truncate text-[14px] font-bold text-[#3A2E26]">{c.name}</p>
                     <div className="mt-1 flex justify-end">
@@ -145,6 +159,24 @@ export default function MyCandidatesPage() {
         </div>
       )}
         </>
+      )}
+
+      {/* החלון הצף של הצפייה המהירה. אותו חלון שמשמש את המאגר, ולכן
+          הוא מתנהג בדיוק אותו דבר: X לסגירה, לחיצה על הרקע סוגרת, וכפתור
+          "חזור" של הטלפון סוגר את החלון במקום לצאת מהמסך. */}
+      {preview && (
+        <ProfileDetailModal
+          candidate={preview}
+          onClose={() => setPreviewId(null)}
+          footer={
+            <Link
+              href={`/crm?openCandidate=${preview.id}`}
+              className="mt-5 flex items-center justify-center gap-1 rounded-2xl border border-[#CCBDAB] bg-white py-3 text-[13px] font-semibold text-[#844442] transition active:scale-95"
+            >
+              לכרטיס המלא <ChevronLeft size={14} />
+            </Link>
+          }
+        />
       )}
     </div>
   );

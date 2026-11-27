@@ -6,7 +6,9 @@ import { getGradientClass } from "@/components/crm/ui/gradients";
 import { useBackToClose } from "@/lib/crm/useBackToClose";
 import { occupationsOf, locationOf } from "@/lib/crm/mockData";
 
-export default function ProfileDetailModal({ candidate, onClose }) {
+// footer הוא תוספת רשות בתחתית החלון, למסכים שרוצים להציע משם המשך
+// פעולה משלהם. מי שאינו מעביר אותו מקבל בדיוק את החלון שהיה כאן קודם.
+export default function ProfileDetailModal({ candidate, onClose, footer }) {
   useBackToClose(true, onClose);
   const routeTags = occupationsOf(candidate);
   const photos = candidate.photoUrls?.length > 0 ? candidate.photoUrls : candidate.photoUrl ? [candidate.photoUrl] : [];
@@ -133,6 +135,8 @@ export default function ProfileDetailModal({ candidate, onClose }) {
           {candidate.smoking && (
             <p className="mt-5 text-[11px] leading-relaxed text-[#A2937F]">* {candidate.smoking}</p>
           )}
+
+          {footer}
         </div>
       </div>
 
