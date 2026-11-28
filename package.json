@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "firebase": "^10.14.1",
+    "gsap": "^3.12.5",
     "html2canvas": "^1.4.1",
     "jspdf": "^2.5.1",
     "lucide-react": "^0.408.0",

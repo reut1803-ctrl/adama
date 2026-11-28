@@ -126,6 +126,25 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Ambassador applications, from the public /become-ambassador page.
+    // Anyone may send one, and only as a new pending record. Nobody but
+    // the team can read them, and only an admin may change a status.
+    // Approving here does NOT grant access to the system: signing in
+    // stays governed by the allowlist alone.
+    match /ambassador_applications/{id} {
+      allow create: if request.resource.data.get('status', '') == 'pending'
+        && request.resource.data.get('name', '') is string
+        && request.resource.data.name.size() > 1
+        && request.resource.data.name.size() < 120
+        && request.resource.data.get('phone', '') is string
+        && request.resource.data.phone.size() > 5
+        && request.resource.data.phone.size() < 40
+        && request.resource.data.get('email', '') is string
+        && request.resource.data.get('email', '').size() < 160;
+      allow get, list: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+
     // ---------------------------------------------------------------
     //  "ערב משדכים" - דף נחיתה עצמאי בנתיב /adama-event.
     //  הדף פתוח בלי התחברות, ולכן הכתיבה מותרת לאורח - בדיוק באותו
