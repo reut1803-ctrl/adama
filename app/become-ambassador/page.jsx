@@ -3,88 +3,71 @@
 // ============================================================================
 //  "להיות שגריר/ה באדמה" - עמוד ההרשמה הציבורי.
 //
-//  יחידה סגורה: נתיב משלה, אוסף משלה (ambassador_applications), וקובץ
-//  אחד שמחזיק את כל הזרימה. היא מייבאת אך ורק את שכבת הנתונים הייעודית
-//  שלה, ולכן אינה יכולה לשבור שום מסך או זרימה שקיימים היום במערכת.
+//  יחידה סגורה: נתיב משלה, אוסף משלה, ושתי שכבות ייעודיות בלבד -
+//  התוכן (ambassadorContent) והפניות (ambassadorApplications). היא אינה
+//  נוגעת בשום מסך או זרימה אחרים במערכת.
 //
-//  מה נשמר: שם, טלפון, מייל וחמש תשובות. כל פנייה נוחתת כ-"pending"
-//  ומחכה להחלטה של המנהלת בלוח הבקרה. אישור שם אינו פותח גישה למערכת -
-//  הרשאות הכניסה ממשיכות להינתן אך ורק ברשימת ההרשאות.
+//  כל מילה בעמוד מגיעה משכבת התוכן, ולכן המנהלת עורכת את הכול מלוח
+//  הבקרה. ברירת המחדל מצוירת מיד, וההגדרות השמורות מחליפות אותה ברגע
+//  שהן חוזרות מהרשת - כך אין רגע אחד של מסך ריק.
 //
-//  השפה העיצובית: האדמה החמה של הצילום - רועה, עדר, אבן ואור שמש -
-//  והזהב של אדמה. התנועה נעשית ב-GSAP, ותמיד כ-from: מצב המנוחה של
-//  הדף הוא "הכול גלוי", ולכן גם אם הספרייה לא נטענה כלל לא נשאר
-//  ולו אלמנט אחד מוסתר.
+//  השפה העיצובית: בהיר, חם ומאוורר. נייר חם, קשת אבן עם קו זהב דק,
+//  וירוק עדין של שדה. התנועה ב-GSAP ותמיד כ-from, כך שמצב המנוחה של
+//  הדף הוא "הכול גלוי" - וגם אם הספרייה לא נטענה, שום דבר לא נעלם.
 // ============================================================================
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import {
-  ArrowLeft, Check, Ear, Link2, Gem, HeartHandshake, Loader2, ArrowDown, Sparkles,
-} from "lucide-react";
-import {
-  AMBASSADOR_QUESTIONS, saveAmbassadorApplication,
-} from "@/lib/crm/ambassadorApplications";
+import { ArrowLeft, Check, Loader2, ArrowDown } from "lucide-react";
+import { saveAmbassadorApplication } from "@/lib/crm/ambassadorApplications";
+import { DEFAULT_CONTENT, loadAmbassadorContent } from "@/lib/crm/ambassadorContent";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
 const img = (n) => `${BASE}/assets/event/${n}`;
 
-/* ───────── בדיקת טלפון ישראלי ─────────
+/* ───────── בדיקות שדה ─────────
    נייד (05X), קווי (02/03/04/08/09) ומספרי 07X. מקבלים רווחים, מקפים
    ו-+972, ומנקים הכול לספרות לפני הבדיקה. */
-const normalizePhone = (v) => String(v || "").replace(/[^0-9+]/g, "").replace(/^\+?972/, "0");
+const digitsOf = (v) => String(v || "").replace(/[^0-9+]/g, "").replace(/^\+?972/, "0").replace(/[^0-9]/g, "");
 const isIsraeliPhone = (v) => {
-  const d = normalizePhone(v).replace(/[^0-9]/g, "");
-  if (/^05\d{8}$/.test(d)) return true;
-  if (/^07\d{8}$/.test(d)) return true;
-  if (/^0[23489]\d{7}$/.test(d)) return true;
-  return false;
+  const d = digitsOf(v);
+  return /^05\d{8}$/.test(d) || /^07\d{8}$/.test(d) || /^0[23489]\d{7}$/.test(d);
 };
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || "").trim());
 
-const EMPTY = {
-  name: "",
-  phone: "",
-  email: "",
-  ...Object.fromEntries(AMBASSADOR_QUESTIONS.map((q) => [q.key, ""])),
-};
-
-/* ───────── מה זה להיות שגריר/ה ─────────
-   ארבעה דברים, בשפה של אדמה ולא בשפה של תפקיד. */
-const ROLE_CARDS = [
-  {
-    icon: Ear,
-    title: "אוזן קשבת",
-    body: "לשבת מול מישהו ולשמוע באמת. לא לפתור, לא לייעץ מיד — קודם כול להקשיב.",
-  },
-  {
-    icon: Link2,
-    title: "לחבר נקודות",
-    body: "לזהות ששני אנשים שאת/ה מכיר/ה בנפרד אולי שייכים זה לזה, ולהעז להגיד את זה.",
-  },
-  {
-    icon: Gem,
-    title: "לראות את האיכויות",
-    body: "להביא לידי ביטוי את מה שיפה באנשים סביבך, גם כשהם עצמם לא יודעים לנסח את זה.",
-  },
-  {
-    icon: HeartHandshake,
-    title: "ללוות ברגישות",
-    body: "לדעת מתי לדחוף ומתי לתת מקום. לשמור על הכבוד של כל אחד מהצדדים, תמיד.",
-  },
-];
-
 export default function BecomeAmbassadorPage() {
-  const [form, setForm] = useState(EMPTY);
-  const [busy, setBusy] = useState(false);
+  // ברירת המחדל מצוירת מיד; ההגדרות השמורות מחליפות אותה כשהן חוזרות
+  const [content, setContent] = useState(DEFAULT_CONTENT);
+  const [values, setValues] = useState({ name: "", phone: "", email: "" });
+  const [invalid, setInvalid] = useState({});
+  const [state, setState] = useState("idle"); // idle | sending | error | done
   const [err, setErr] = useState("");
-  const [done, setDone] = useState(false);
 
   const root = useRef(null);
   const formRef = useRef(null);
 
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const questions = content.questions || [];
+  const set = (patch) => {
+    setValues((v) => ({ ...v, ...patch }));
+    // ברגע שנוגעים בשדה שסומן כחסר, הסימון יורד ממנו
+    setInvalid((m) => {
+      const next = { ...m };
+      Object.keys(patch).forEach((k) => delete next[k]);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { content: loaded } = await loadAmbassadorContent();
+      if (alive) setContent(loaded);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const scrollToForm = useCallback(() => {
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -92,88 +75,64 @@ export default function BecomeAmbassadorPage() {
 
   /* ───────── התנועה ─────────
      useLayoutEffect רץ לפני הציור, ולכן ה-from נתפס בלי הבהוב.
-     gsap.context אוסף הכול ומנקה את עצמו ביציאה, ו-matchMedia מכבה
-     הכול למי שביקש במכשירו להפחית תנועה. */
+     ScrollTrigger.refresh נקרא אחרי שהתוכן האמיתי נכנס, כי גובה הדף
+     משתנה ובלעדיו הטריגרים היו יושבים על המקומות הישנים. */
   useLayoutEffect(() => {
     if (!root.current) return undefined;
     gsap.registerPlugin(ScrollTrigger);
 
     const ctx = gsap.context((self) => {
       const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.from(self.selector(".intro"), {
+          y: 20,
+          autoAlpha: 0,
+          duration: 0.8,
+          stagger: 0.12,
+          delay: 0.1,
+          ease: "power3.out",
+        });
+        gsap.from(".arch", { scale: 0.94, autoAlpha: 0, duration: 1.1, delay: 0.5, ease: "power3.out" });
+        gsap.from(".hero-cue", { autoAlpha: 0, duration: 0.6, delay: 1.1 });
 
-      mm.add(
-        {
-          motion: "(prefers-reduced-motion: no-preference)",
-          still: "(prefers-reduced-motion: reduce)",
-        },
-        (context) => {
-          if (!context.conditions.motion) return;
+        // הקשת נעה לאט יותר מהדף. עומק עדין, בלי להסיח.
+        gsap.to(".arch-photo", {
+          yPercent: 8,
+          ease: "none",
+          scrollTrigger: { trigger: ".arch", start: "top bottom", end: "bottom top", scrub: true },
+        });
 
-          // כניסת הפתיח. טווין אחד על כל שורות הפתיח, בהשהיה מדורגת -
-          // פשוט יותר מציר זמן עם מיקומים, ולכן גם פחות מה שיכול להשתבש.
-          gsap.from(".hero-photo", { scale: 1.16, duration: 2.2, ease: "power2.out" });
-          gsap.from(self.selector(".intro"), {
-            y: 22,
+        self.selector(".reveal").forEach((el) => {
+          gsap.from(el, {
+            y: 26,
             autoAlpha: 0,
-            duration: 0.85,
-            stagger: 0.14,
-            delay: 0.15,
+            duration: 0.8,
             ease: "power3.out",
+            scrollTrigger: { trigger: el, start: "top 90%" },
           });
-          gsap.from(".hero-cue", { autoAlpha: 0, duration: 0.6, delay: 1.15 });
+        });
 
-          // התמונה נעה לאט יותר מהדף, ולכן נותנת עומק בלי לגנוב מבט
-          gsap.to(".hero-photo", {
-            yPercent: 12,
-            ease: "none",
-            scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true },
+        const group = (sel, trigger) => {
+          const items = self.selector(sel);
+          if (!items.length) return;
+          gsap.from(items, {
+            y: 28,
+            autoAlpha: 0,
+            duration: 0.75,
+            stagger: 0.1,
+            ease: "power3.out",
+            scrollTrigger: { trigger: trigger || items[0], start: "top 88%" },
           });
-
-          // כל קטע נכנס כשמגיעים אליו
-          self.selector(".reveal").forEach((el) => {
-            gsap.from(el, {
-              y: 30,
-              autoAlpha: 0,
-              duration: 0.85,
-              ease: "power3.out",
-              scrollTrigger: { trigger: el, start: "top 88%" },
-            });
-          });
-
-          // הכרטיסים נכנסים בזה אחר זה
-          const cards = self.selector(".role-card");
-          if (cards.length) {
-            gsap.from(cards, {
-              y: 36,
-              autoAlpha: 0,
-              duration: 0.8,
-              stagger: 0.12,
-              ease: "power3.out",
-              scrollTrigger: { trigger: ".role-grid", start: "top 85%" },
-            });
-          }
-
-          // שדות הטופס נפתחים ברצף רך
-          const fields = self.selector(".form-row");
-          if (fields.length) {
-            gsap.from(fields, {
-              y: 22,
-              autoAlpha: 0,
-              duration: 0.7,
-              stagger: 0.06,
-              ease: "power2.out",
-              scrollTrigger: { trigger: ".form-card", start: "top 80%" },
-            });
-          }
-        }
-      );
+        };
+        group(".qa-card", ".qa-list");
+        group(".form-row", ".form-card");
+      });
     }, root);
 
     // רשת ביטחון, ובכוונה לא דרך GSAP: אם משום מה אנימציית הפתיח לא
-    // הסתיימה, אף שורה ואף כפתור לא יישארו מוסתרים על המסך. הפתיח כולו
-    // נמשך פחות משתי שניות, ולכן בדיקה אחת אחרי שלוש מספיקה.
+    // הסתיימה, אף שורה ואף כפתור לא יישארו מוסתרים על המסך.
     const guard = window.setTimeout(() => {
-      root.current?.querySelectorAll(".intro, .hero-cue").forEach((el) => {
+      root.current?.querySelectorAll(".intro, .arch, .hero-cue").forEach((el) => {
         const cs = window.getComputedStyle(el);
         if (Number(cs.opacity) < 1 || cs.visibility === "hidden") {
           el.style.opacity = "1";
@@ -189,53 +148,71 @@ export default function BecomeAmbassadorPage() {
     };
   }, []);
 
-  // אחרי מסך התודה התנועה כבר אינה רלוונטית, וטריגרים ישנים שמצביעים
-  // על אלמנטים שהוסרו צריכים להתפנות.
+  // התוכן האמיתי משנה את גובה הדף, והטריגרים צריכים למדוד מחדש
   useEffect(() => {
-    if (done) ScrollTrigger.getAll().forEach((t) => t.kill());
-  }, [done]);
+    const t = window.setTimeout(() => ScrollTrigger.refresh(), 120);
+    return () => window.clearTimeout(t);
+  }, [content]);
 
+  useEffect(() => {
+    if (state === "done") ScrollTrigger.getAll().forEach((t) => t.kill());
+  }, [state]);
+
+  /* ───────── שליחה ─────────
+     בודקים הכול מראש, מסמנים כל שדה חסר, ומגלגלים אל הראשון שבהם.
+     כך לעולם לא נשלח טופס חסר, והמשתמש/ת רואה בדיוק מה חסר ואיפה. */
   const submit = async () => {
-    setErr("");
-    if (form.name.trim().length < 2) return setErr("צריך שם מלא");
-    if (!form.phone.trim()) return setErr("צריך מספר טלפון");
-    if (!isIsraeliPhone(form.phone)) return setErr("מספר הטלפון לא נראה תקין. למשל 050-0000000");
-    if (!form.email.trim()) return setErr("צריך כתובת מייל");
-    if (!isEmail(form.email)) return setErr("כתובת המייל לא נראית תקינה");
+    if (state === "sending") return;
+    const bad = {};
+    if (values.name.trim().length < 2) bad.name = "צריך שם מלא";
+    if (!values.phone.trim()) bad.phone = "צריך מספר טלפון";
+    else if (!isIsraeliPhone(values.phone)) bad.phone = "המספר לא נראה תקין. למשל 050-0000000";
+    if (!values.email.trim()) bad.email = "צריך כתובת מייל";
+    else if (!isEmail(values.email)) bad.email = "הכתובת לא נראית תקינה";
+    questions.forEach((q) => {
+      if (q.required && !String(values[q.key] || "").trim()) bad[q.key] = "השאלה הזו היא שדה חובה";
+    });
 
-    setBusy(true);
+    setInvalid(bad);
+    const keys = Object.keys(bad);
+    if (keys.length) {
+      setState("error");
+      setErr(
+        keys.length === 1
+          ? "חסר פרט אחד כדי לשלוח"
+          : `חסרים ${keys.length} פרטים כדי לשלוח`
+      );
+      const el = root.current?.querySelector(`[data-field="${keys[0]}"]`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    setErr("");
+    setState("sending");
     try {
-      await saveAmbassadorApplication(form);
-      setDone(true);
+      await saveAmbassadorApplication(values, questions);
+      setState("done");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
-      setErr("השליחה לא הצליחה כרגע. אפשר לנסות שוב בעוד רגע.");
-    } finally {
-      setBusy(false);
+      setState("error");
+      setErr("השליחה לא הצליחה כרגע. שום דבר ממה שכתבת לא נמחק — אפשר לנסות שוב בעוד רגע.");
     }
   };
 
   /* ───────── מסך התודה ───────── */
-  if (done) {
+  if (state === "done") {
     return (
-      <div dir="rtl" className="amb-root relative min-h-screen overflow-hidden bg-[#1A120B]">
-        <Backdrop />
+      <div dir="rtl" className="amb-root min-h-screen bg-[#FBF8F2]">
+        <Sun />
         <div className="relative mx-auto flex min-h-screen w-full max-w-xl flex-col items-center justify-center px-6 py-16 text-center">
-          <Wordmark size={34} />
-          <span className="mt-9 flex h-[72px] w-[72px] items-center justify-center rounded-full border border-[#DEB86E]/40 bg-[#DEB86E]/12">
-            <Check size={34} strokeWidth={2.2} className="text-[#DEB86E]" />
+          <Wordmark size={30} />
+          <span className="mt-9 flex h-[74px] w-[74px] items-center justify-center rounded-full bg-[#EDF2EA] ring-1 ring-[#CBDAC3]">
+            <Check size={34} strokeWidth={2.2} className="text-[#5E7A53]" />
           </span>
-          <h1 className="mt-7 text-[30px] font-bold leading-[1.22] text-[#F6EADA]">
-            קיבלנו. תודה שבאת.
-          </h1>
-          <p className="mt-5 max-w-[30ch] text-[16px] leading-[1.85] text-[#C9B79C]">
-            הפנייה שלך הגיעה אלינו, ואנחנו קוראים כל מילה. ניצור איתך קשר בימים הקרובים,
-            נכיר, ונספר על ההכשרה ועל איך זה עובד מבפנים.
-          </p>
-          <p className="mt-8 max-w-[28ch] text-[14px] leading-[1.9] text-[#9C8A73]">
-            בינתיים — אם עולה לך שם של מישהו שכדאי שנכיר, שמרי אותו. זה בדיוק מה שנעשה יחד.
-          </p>
-          <span aria-hidden="true" className="mt-10 h-px w-16 bg-[#DEB86E]/40" />
+          <h1 className="mt-7 text-[30px] font-bold leading-[1.22] text-[#3B3028]">{content.doneTitle}</h1>
+          <p className="mt-5 max-w-[31ch] text-[16px] leading-[1.9] text-[#7E7063]">{content.doneBody}</p>
+          <p className="mt-7 max-w-[29ch] text-[14.5px] leading-[1.9] text-[#A2937F]">{content.doneNote}</p>
+          <span aria-hidden="true" className="mt-10 h-px w-16 bg-[#C9A227]/40" />
         </div>
       </div>
     );
@@ -243,172 +220,147 @@ export default function BecomeAmbassadorPage() {
 
   /* ───────── העמוד ───────── */
   return (
-    <div dir="rtl" ref={root} className="amb-root min-h-screen bg-[#1A120B]">
+    <div dir="rtl" ref={root} className="amb-root min-h-screen overflow-x-hidden bg-[#FBF8F2]">
       <Styles />
 
       {/* ════════════════ פתיח ════════════════ */}
-      <header className="hero relative min-h-[92vh] overflow-hidden" style={{ minHeight: "92svh" }}>
-        <div className="absolute inset-0 overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={img("shepherd.jpg")}
-            alt=""
-            aria-hidden="true"
-            className="hero-photo absolute inset-0 h-[115%] w-full object-cover"
-          />
-          {/* הצבע של הדף: שכבת זהב חמה על הצילום, ואחריה הכהיה שמחזירה
-              לטקסט את הקריאוּת. בלי השכבה הראשונה הצילום אפור ומרוחק. */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 mix-blend-soft-light"
-            style={{ background: "linear-gradient(160deg,#F0CE86 0%,#C98A3C 48%,#6B3B1B 100%)" }}
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0"
-            style={{
-              background:
-                "radial-gradient(120% 85% at 50% 32%, rgba(26,18,11,0.26) 0%, rgba(26,18,11,0.62) 62%, rgba(26,18,11,0.9) 100%)," +
-                "linear-gradient(to bottom, rgba(26,18,11,0.5) 0%, rgba(26,18,11,0.18) 38%, rgba(26,18,11,0.82) 86%, #1A120B 100%)",
-            }}
-          />
-        </div>
-
-        <div className="relative mx-auto flex min-h-[92vh] w-full max-w-xl flex-col items-center justify-center px-6 pb-24 pt-16 text-center" style={{ minHeight: "92svh" }}>
-          <span className="hero-mark intro">
-            <Wordmark size={32} />
+      <header className="relative px-6 pb-14 pt-12">
+        <Sun />
+        <div className="relative mx-auto w-full max-w-xl text-center">
+          <span className="intro block">
+            <Wordmark size={28} />
           </span>
 
-          <p className="hero-eyebrow intro mt-8 text-[12.5px] font-bold tracking-[0.26em] text-[#DEB86E]">
-            מאגר השידוכים לחוות ולגבעות
+          <p className="intro mt-7 text-[12px] font-bold tracking-[0.24em] text-[#B08D3C]">
+            {content.eyebrow}
           </p>
 
-          <h1
-            className="hero-title intro mt-4 text-balance text-[40px] font-bold leading-[1.1] text-[#F6EADA]"
-            style={{ textShadow: "0 2px 26px rgba(20,12,6,0.6)" }}
-          >
-            להיות שגריר/ה
-            <br />
-            <span className="text-[#DEB86E]">באדמה</span>
+          <h1 className="intro mt-4 text-balance text-[40px] font-bold leading-[1.12] text-[#3B3028]">
+            {content.title}
+            {content.titleAccent ? (
+              <>
+                <br />
+                <span className="text-[#A8584A]">{content.titleAccent}</span>
+              </>
+            ) : null}
           </h1>
 
-          <p
-            className="hero-sub intro mt-6 max-w-[30ch] text-balance text-[17px] leading-[1.85] text-[#E2D2BC]"
-            style={{ textShadow: "0 2px 16px rgba(20,12,6,0.7)" }}
-          >
-            לא צריך להיות מומחה גדול.
-            <br />
-            צריך להיות מישהו שאנשים מספרים לו דברים.
+          <p className="intro mx-auto mt-5 max-w-[30ch] text-balance text-[17px] leading-[1.8] text-[#7E7063]">
+            {content.sub}
           </p>
 
-          {/* transition-colors ולא transition: המעבר הגורף של Tailwind כולל
-              גם opacity וגם transform, ואלה בדיוק מה ש-GSAP כותב בכל פריים.
-              שתי מערכות שמנייעות את אותה תכונה נלחמות זו בזו, והכפתור נתקע
-              בתחילת האנימציה. הצבע נשאר עם מעבר רך, והתנועה נשארת ל-GSAP. */}
           <button
             onClick={scrollToForm}
-            className="hero-cta intro mt-10 inline-flex min-h-[56px] items-center justify-center gap-2.5 rounded-full bg-[#DEB86E] px-10 text-[17px] font-bold text-[#2A1C0F] shadow-[0_20px_46px_-16px_rgba(222,184,110,0.75)] transition-colors hover:bg-[#EDCB85] active:scale-[0.97]"
+            className="intro mt-8 inline-flex min-h-[54px] items-center justify-center gap-2.5 rounded-full bg-[#A8584A] px-9 text-[17px] font-bold text-white shadow-[0_16px_34px_-14px_rgba(168,88,74,0.75)] transition-colors hover:bg-[#8E4639] active:scale-[0.97]"
           >
-            אני רוצה להצטרף <ArrowLeft size={19} strokeWidth={2.4} />
+            {content.cta} <ArrowLeft size={19} strokeWidth={2.4} />
           </button>
 
-          <span aria-hidden="true" className="hero-cue amb-cue absolute bottom-8 left-1/2 -translate-x-1/2 text-[#DEB86E]/70">
-            <ArrowDown size={21} strokeWidth={2.2} />
-          </span>
+          {/* הקשת: הצורה מהעיצוב המודפס של אדמה, עם קו זהב דק */}
+          <div className="arch relative mx-auto mt-12 w-full max-w-[380px]">
+            <div className="overflow-hidden rounded-t-[190px] rounded-b-[28px] ring-1 ring-[#DCC79A] shadow-[0_26px_60px_-30px_rgba(90,68,42,0.5)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={img("shepherd.jpg")}
+                alt=""
+                aria-hidden="true"
+                className="arch-photo h-[360px] w-full scale-[1.08] object-cover"
+              />
+            </div>
+            <span
+              aria-hidden="true"
+              className="hero-cue amb-cue absolute -bottom-9 left-1/2 -translate-x-1/2 text-[#C9A227]/70"
+            >
+              <ArrowDown size={20} strokeWidth={2.2} />
+            </span>
+          </div>
         </div>
       </header>
 
-      {/* ════════════════ מה זה להיות שגריר/ה ════════════════ */}
-      <section className="relative bg-[#1A120B] px-6 pb-20 pt-4">
+      {/* ════════════════ שאלה ותשובה ════════════════ */}
+      <section className="px-6 pb-16 pt-16">
         <div className="mx-auto w-full max-w-xl">
-          <p className="reveal text-center text-[12.5px] font-bold tracking-[0.24em] text-[#B08D52]">
-            התפקיד
+          <p className="reveal text-center text-[12px] font-bold tracking-[0.22em] text-[#B08D3C]">
+            {content.qaEyebrow}
           </p>
-          <h2 className="reveal mt-4 text-center text-[30px] font-bold leading-[1.24] text-[#F6EADA]">
-            מה זה בעצם
-            <br />
-            <span className="text-[#DEB86E]">להיות שגריר/ה</span>
+          <h2 className="reveal mt-3.5 text-center text-[29px] font-bold leading-[1.26] text-[#3B3028]">
+            {content.qaTitle}
+            {content.qaTitleAccent ? (
+              <>
+                <br />
+                <span className="text-[#A8584A]">{content.qaTitleAccent}</span>
+              </>
+            ) : null}
           </h2>
-          <p className="reveal mx-auto mt-6 max-w-[34ch] text-center text-[16px] leading-[1.9] text-[#C9B79C]">
-            שגריר/ה באדמה הוא לא מקצוע ולא תואר. זה מישהו שרואה את האנשים סביבו,
-            שם לב מי מחפש, ויודע לעשות את הצעד הקטן והאמיץ שמחבר בין שניים.
-          </p>
 
-          <div className="role-grid mt-10 grid gap-3.5">
-            {ROLE_CARDS.map(({ icon: Icon, title, body }) => (
+          <div className="qa-list mt-9 space-y-3.5">
+            {(content.qa || []).map((item, i) => (
               <article
-                key={title}
-                className="role-card rounded-[26px] border border-[#DEB86E]/16 bg-[#241A11] p-6 transition-colors hover:border-[#DEB86E]/35"
+                key={`${item.q}-${i}`}
+                className="qa-card rounded-[26px] border border-[#EDE2CF] bg-white p-6 shadow-[0_12px_34px_-24px_rgba(90,68,42,0.5)]"
               >
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#DEB86E]/25 bg-[#DEB86E]/10">
-                  <Icon size={22} strokeWidth={1.7} className="text-[#DEB86E]" />
-                </span>
-                <h3 className="mt-5 text-[19px] font-bold text-[#F6EADA]">{title}</h3>
-                <p className="mt-2.5 text-[15px] leading-[1.85] text-[#B9A68E]">{body}</p>
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F6EFDF] text-[12.5px] font-bold text-[#B08D3C]">
+                    {i + 1}
+                  </span>
+                  <h3 className="text-[18px] font-bold leading-[1.45] text-[#A8584A]">{item.q}</h3>
+                </div>
+                <p className="mt-3 pr-10 text-[15.5px] leading-[1.85] text-[#5E5247]">{item.a}</p>
               </article>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ════════════════ ואם אני לא מומחה ════════════════ */}
-      <section className="relative overflow-hidden border-y border-[#DEB86E]/15 bg-[#241A11] px-6 py-20">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.07]"
-          style={{
-            backgroundImage: `url(${img("flock.jpg")})`,
-            backgroundSize: "cover",
-            backgroundPosition: "center",
-          }}
-        />
-        <div className="relative mx-auto w-full max-w-xl text-center">
-          <span className="reveal mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[#DEB86E]/30 bg-[#DEB86E]/10">
-            <Sparkles size={19} strokeWidth={1.8} className="text-[#DEB86E]" />
+      {/* ════════════════ מילה למי שחושש/ת ════════════════ */}
+      <section className="px-6 pb-16">
+        <div className="reveal mx-auto w-full max-w-xl rounded-[30px] bg-[#EDF2EA] p-8 text-center ring-1 ring-[#D4E0CC]">
+          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white/70 ring-1 ring-[#CBDAC3]">
+            <Sprout />
           </span>
-          <h2 className="reveal mt-6 text-[27px] font-bold leading-[1.3] text-[#F6EADA]">
-            ואם אני עדיין לא יודע/ת איך עושים את זה?
-          </h2>
-          <p className="reveal mx-auto mt-6 max-w-[34ch] text-[16px] leading-[1.95] text-[#C9B79C]">
-            אז את/ה בדיוק במקום הנכון. אף אחד לא נולד שדכן, ואף אחד כאן לא מצפה ממך
-            להגיע עם ניסיון. יש הכשרה, יש ליווי, ויש מרחב שלם של אנשים שעושים את זה
-            יחד — ולומדים זה מזה תוך כדי.
+          <h2 className="mt-5 text-[23px] font-bold leading-[1.4] text-[#3B3028]">{content.calmTitle}</h2>
+          <p className="mx-auto mt-4 max-w-[33ch] text-[15.5px] leading-[1.9] text-[#5E6B57]">
+            {content.calmBody}
           </p>
-          <p className="reveal mx-auto mt-5 max-w-[32ch] text-[15px] leading-[1.9] text-[#9C8A73]">
-            מה שצריך להביא זה לב פתוח, שיקול דעת, והרצון להיות מהאנשים שעושים טוב בשקט.
+          <p className="mx-auto mt-4 max-w-[31ch] text-[14.5px] leading-[1.85] text-[#7A8673]">
+            {content.calmNote}
           </p>
         </div>
       </section>
 
       {/* ════════════════ הטופס ════════════════ */}
-      <section ref={formRef} className="relative bg-[#F7F1E7] px-5 py-16">
+      <section ref={formRef} className="scroll-mt-4 px-5 pb-16">
         <div className="mx-auto w-full max-w-xl">
           <div className="text-center">
-            <p className="reveal text-[12.5px] font-bold tracking-[0.24em] text-[#A8763A]">
-              הרשמה
+            <p className="reveal text-[12px] font-bold tracking-[0.22em] text-[#B08D3C]">
+              {content.formEyebrow}
             </p>
-            <h2 className="reveal mt-4 text-[30px] font-bold leading-[1.24] text-[#3A2A1A]">
-              נשמח להכיר אותך
+            <h2 className="reveal mt-3.5 text-[29px] font-bold leading-[1.26] text-[#3B3028]">
+              {content.formTitle}
             </h2>
-            <p className="reveal mx-auto mt-4 max-w-[32ch] text-[15.5px] leading-[1.85] text-[#7C6A55]">
-              כמה פרטים וכמה שאלות. אין תשובות נכונות — אנחנו באמת רוצים לדעת מי את/ה.
+            <p className="reveal mx-auto mt-4 max-w-[32ch] text-[15.5px] leading-[1.8] text-[#7E7063]">
+              {content.formSub}
             </p>
           </div>
 
-          <div className="form-card mt-9 rounded-[30px] border border-[#E2D3BC] bg-white p-6 shadow-[0_26px_60px_-30px_rgba(58,42,26,0.45)] sm:p-8">
-            <div className="form-row">
+          <div className="form-card mt-8 rounded-[30px] border border-[#EDE2CF] bg-white p-6 shadow-[0_22px_54px_-32px_rgba(90,68,42,0.55)] sm:p-8">
+            <div className="form-row" data-field="name">
               <Field
-                label="שם מלא"
-                value={form.name}
+                label={content.labelName}
+                required
+                error={invalid.name}
+                value={values.name}
                 onChange={(v) => set({ name: v })}
                 placeholder="איך קוראים לך?"
                 autoComplete="name"
               />
             </div>
-            <div className="form-row mt-4">
+            <div className="form-row mt-5" data-field="phone">
               <Field
-                label="מספר טלפון"
-                value={form.phone}
+                label={content.labelPhone}
+                required
+                error={invalid.phone}
+                value={values.phone}
                 onChange={(v) => set({ phone: v })}
                 placeholder="050-0000000"
                 type="tel"
@@ -417,10 +369,12 @@ export default function BecomeAmbassadorPage() {
                 autoComplete="tel"
               />
             </div>
-            <div className="form-row mt-4">
+            <div className="form-row mt-5" data-field="email">
               <Field
-                label="כתובת מייל"
-                value={form.email}
+                label={content.labelEmail}
+                required
+                error={invalid.email}
+                value={values.email}
                 onChange={(v) => set({ email: v })}
                 placeholder="name@example.com"
                 type="email"
@@ -430,21 +384,25 @@ export default function BecomeAmbassadorPage() {
               />
             </div>
 
-            <div className="form-row mt-9 flex items-center gap-3">
-              <span aria-hidden="true" className="h-px flex-1 bg-[#E2D3BC]" />
-              <span className="text-[12px] font-bold tracking-[0.18em] text-[#A8763A]">
-                שאלות היכרות
-              </span>
-              <span aria-hidden="true" className="h-px flex-1 bg-[#E2D3BC]" />
-            </div>
+            {questions.length > 0 && (
+              <div className="form-row mt-9 flex items-center gap-3">
+                <span aria-hidden="true" className="h-px flex-1 bg-[#EDE2CF]" />
+                <span className="text-[11.5px] font-bold tracking-[0.18em] text-[#B08D3C]">
+                  {content.questionsDivider}
+                </span>
+                <span aria-hidden="true" className="h-px flex-1 bg-[#EDE2CF]" />
+              </div>
+            )}
 
-            {AMBASSADOR_QUESTIONS.map((q, i) => (
-              <div key={q.key} className="form-row mt-6">
+            {questions.map((q, i) => (
+              <div key={q.key} className="form-row mt-6" data-field={q.key}>
                 <Field
                   label={q.label}
                   index={i + 1}
                   hint={q.prompt}
-                  value={form[q.key]}
+                  required={q.required}
+                  error={invalid[q.key]}
+                  value={values[q.key] || ""}
                   onChange={(v) => set({ [q.key]: v })}
                   placeholder={q.placeholder}
                   area
@@ -453,38 +411,38 @@ export default function BecomeAmbassadorPage() {
             ))}
 
             {err && (
-              <p className="mt-6 rounded-2xl border border-[#E8C4C0] bg-[#FBEDEC] px-4 py-3 text-[13.5px] font-bold text-[#B33F3F]">
+              <p
+                role="alert"
+                className="mt-6 rounded-2xl border border-[#E8C4C0] bg-[#FBEDEC] px-4 py-3 text-[13.5px] font-bold leading-relaxed text-[#B33F3F]"
+              >
                 {err}
               </p>
             )}
 
             <button
               onClick={submit}
-              disabled={busy}
-              className="mt-7 flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#8A4A3C] text-[17px] font-bold text-white shadow-[0_18px_38px_-16px_rgba(138,74,60,0.8)] transition hover:bg-[#6E3A2E] active:scale-[0.98] disabled:opacity-60"
+              disabled={state === "sending"}
+              className="mt-7 flex min-h-[56px] w-full items-center justify-center gap-2.5 rounded-2xl bg-[#A8584A] text-[17px] font-bold text-white shadow-[0_16px_34px_-16px_rgba(168,88,74,0.85)] transition-colors hover:bg-[#8E4639] active:scale-[0.98] disabled:opacity-60"
             >
-              {busy ? (
+              {state === "sending" ? (
                 <>
                   <Loader2 size={19} className="animate-spin" /> שולח/ת…
                 </>
               ) : (
                 <>
-                  שליחת הפנייה <ArrowLeft size={19} strokeWidth={2.4} />
+                  {content.submit} <ArrowLeft size={19} strokeWidth={2.4} />
                 </>
               )}
             </button>
 
-            <p className="mt-4 text-center text-[12.5px] leading-[1.8] text-[#9B8A73]">
-              הפרטים נשמרים אצלנו בלבד, ומשמשים רק כדי ליצור איתך קשר.
-            </p>
+            <p className="mt-4 text-center text-[12.5px] leading-[1.8] text-[#A2937F]">{content.privacy}</p>
           </div>
         </div>
       </section>
 
-      {/* ════════════════ חתימה ════════════════ */}
-      <footer className="bg-[#1A120B] px-6 py-14 text-center">
-        <Wordmark size={26} />
-        <p className="mt-5 text-[13px] leading-[1.9] text-[#7E6E5A]">
+      <footer className="px-6 pb-14 text-center">
+        <Wordmark size={24} />
+        <p className="mt-4 text-[12.5px] leading-[1.9] text-[#A2937F]">
           אדמה · מאגר השידוכים לחוות ולגבעות
         </p>
       </footer>
@@ -494,77 +452,93 @@ export default function BecomeAmbassadorPage() {
 
 /* ───────────────────────── חלקים ───────────────────────── */
 
-// הלוגו של אדמה, באותו זהב שבעיצוב המודפס. טקסט ולא תמונה, ולכן הוא
-// חד בכל גודל מסך ואינו מוסיף שום קובץ להורדה.
-function Wordmark({ size = 32 }) {
+// הלוגו של אדמה, בזהב של העיצוב המודפס. טקסט ולא תמונה, ולכן חד בכל
+// גודל מסך ואינו מוסיף שום קובץ להורדה.
+function Wordmark({ size = 28 }) {
   return (
     <span className="mx-auto flex w-fit flex-col items-center">
       <span
-        className="font-bold leading-none text-[#DEB86E]"
+        className="font-bold leading-none text-[#B08D3C]"
         style={{
           fontSize: size,
           letterSpacing: "0.14em",
           // הריווח בין האותיות מוסיף רווח אחרי האות האחרונה, ובעברית
           // הוא נופל משמאל. ריפוד זהה מימין מחזיר את המילה למרכז.
           paddingInlineStart: "0.14em",
-          textShadow: "0 2px 18px rgba(20,12,6,0.7)",
         }}
       >
         אדמה
       </span>
-      <span aria-hidden="true" className="mt-2.5 h-px w-12 bg-[#DEB86E]/60" />
+      <span aria-hidden="true" className="mt-2 h-px w-11 bg-[#C9A227]/50" />
     </span>
   );
 }
 
-// רקע למסך התודה: אותו צילום, אותה שכבת זהב, בלי שום תנועה.
-function Backdrop() {
+// זוהר שמש רך בראש הדף. שתי הילות גדולות ומטושטשות, בלי קצוות -
+// מה שנותן לדף את האוויר במקום רקע כבד.
+function Sun() {
   return (
-    <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={img("shepherd.jpg")} alt="" className="h-full w-full object-cover" />
-      <div
-        className="absolute inset-0 mix-blend-soft-light"
-        style={{ background: "linear-gradient(160deg,#F0CE86 0%,#C98A3C 48%,#6B3B1B 100%)" }}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[520px] overflow-hidden">
+      <span
+        className="absolute -top-32 right-[-10%] h-[420px] w-[420px] rounded-full opacity-70 blur-[70px]"
+        style={{ background: "radial-gradient(circle,#F6E3B8 0%,rgba(246,227,184,0) 70%)" }}
       />
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(120% 80% at 50% 40%, rgba(26,18,11,0.6) 0%, rgba(26,18,11,0.88) 60%, #1A120B 100%)",
-        }}
+      <span
+        className="absolute -top-20 left-[-15%] h-[380px] w-[380px] rounded-full opacity-60 blur-[70px]"
+        style={{ background: "radial-gradient(circle,#DFEAE4 0%,rgba(223,234,228,0) 70%)" }}
       />
     </div>
   );
 }
 
-function Field({ label, index, hint, value, onChange, placeholder, type = "text", dir, area, inputMode, autoComplete }) {
+// נבט קטן. מצויר כאן ולא מיובא, כדי שלא להוסיף אייקון לחבילה.
+function Sprout() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5E7A53" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21V11" />
+      <path d="M12 11C12 8 10 6 7 6c0 3 2 5 5 5Z" />
+      <path d="M12 13c0-2.5 1.8-4.5 4.5-4.5 0 2.7-2 4.5-4.5 4.5Z" />
+    </svg>
+  );
+}
+
+function Field({
+  label, index, hint, value, onChange, placeholder, type = "text", dir, area,
+  inputMode, autoComplete, required, error,
+}) {
   const base =
-    "w-full rounded-2xl border border-[#E2D3BC] bg-[#FDFAF5] px-4 py-3.5 text-[15.5px] text-[#3A2A1A] outline-none transition placeholder:text-[#BBA88F] focus:border-[#C9A35B] focus:bg-white focus:ring-4 focus:ring-[#DEB86E]/15";
+    "w-full rounded-2xl border bg-[#FDFBF7] px-4 py-3.5 text-[15.5px] text-[#3B3028] outline-none transition-colors placeholder:text-[#BBAB93] focus:bg-white";
+  const skin = error
+    ? "border-[#D98B85] focus:border-[#C06A63]"
+    : "border-[#E6D9C4] focus:border-[#C9A227]";
   return (
     <label className="block">
-      <span className="mb-1.5 flex items-center gap-2 text-[14px] font-bold text-[#3A2A1A]">
+      <span className="mb-1.5 flex flex-wrap items-center gap-2 text-[14px] font-bold text-[#3B3028]">
         {index ? (
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#8A4A3C] text-[11.5px] font-bold text-white">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F6EFDF] text-[11.5px] font-bold text-[#B08D3C]">
             {index}
           </span>
         ) : null}
         {label}
+        {required ? (
+          <span className="rounded-full bg-[#F6EFDF] px-2 py-0.5 text-[10.5px] font-bold text-[#B08D3C]">
+            חובה
+          </span>
+        ) : null}
       </span>
-      {hint ? (
-        <span className="mb-2.5 block text-[13px] leading-[1.75] text-[#8A7A64]">{hint}</span>
-      ) : null}
+      {hint ? <span className="mb-2.5 block text-[13px] leading-[1.75] text-[#8A7A64]">{hint}</span> : null}
       {area ? (
         <textarea
-          className={`${base} min-h-[104px] resize-y leading-[1.8]`}
+          className={`${base} ${skin} min-h-[100px] resize-y leading-[1.8]`}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           rows={3}
+          aria-invalid={error ? "true" : undefined}
         />
       ) : (
         <input
-          className={base}
+          className={`${base} ${skin}`}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
@@ -572,8 +546,12 @@ function Field({ label, index, hint, value, onChange, placeholder, type = "text"
           dir={dir}
           inputMode={inputMode}
           autoComplete={autoComplete}
+          aria-invalid={error ? "true" : undefined}
         />
       )}
+      {error ? (
+        <span className="mt-1.5 block text-[12.5px] font-bold text-[#B33F3F]">{error}</span>
+      ) : null}
     </label>
   );
 }
@@ -586,9 +564,7 @@ function Styles() {
         0%, 100% { transform: translate(-50%, 0); }
         50% { transform: translate(-50%, 7px); }
       }
-      .amb-root .amb-cue {
-        animation: ambCue 2200ms ease-in-out infinite;
-      }
+      .amb-root .amb-cue { animation: ambCue 2200ms ease-in-out infinite; }
       @media (prefers-reduced-motion: reduce) {
         .amb-root .amb-cue { animation: none; }
       }

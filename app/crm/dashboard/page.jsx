@@ -14,6 +14,7 @@ import EventAdmin from "@/components/crm/dashboard/EventAdmin";
 import RegisterLinkCard from "@/components/crm/dashboard/RegisterLinkCard";
 import AmbassadorLinkCard from "@/components/crm/dashboard/AmbassadorLinkCard";
 import AmbassadorApplications from "@/components/crm/dashboard/AmbassadorApplications";
+import AmbassadorContentEditor from "@/components/crm/dashboard/AmbassadorContentEditor";
 
 function metricColor(ratio) {
   if (ratio >= 1) return "bg-[#62826B]";
@@ -130,6 +131,8 @@ export default function DashboardPage() {
 
       {/* שגרירים: הקישור לטופס החיצוני, ומתחתיו תיבת הפניות שהגיעו ממנו */}
       <AmbassadorLinkCard />
+
+      <AmbassadorContentEditor />
 
       <AmbassadorApplications />
 

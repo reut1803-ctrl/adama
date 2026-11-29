@@ -17,9 +17,37 @@ import { useCrmStore } from "@/lib/crm/store";
 import { waDigits } from "@/components/crm/profiles/ProfileCard";
 import { prettyPhone } from "@/components/crm/ui/CopyStaffButton";
 import {
-  AMBASSADOR_QUESTIONS, APPLICATION_STATUSES, statusLabel,
+  APPLICATION_STATUSES, statusLabel,
   subscribeAmbassadorApplications, setApplicationStatus, setApplicationNote,
 } from "@/lib/crm/ambassadorApplications";
+import { DEFAULT_CONTENT, loadAmbassadorContent } from "@/lib/crm/ambassadorContent";
+
+// שדות שאינם תשובה לשאלה. כל שדה טקסט אחר ברשומה נחשב תשובה, ולכן
+// תשובה לשאלה שנמחקה מהעמוד ממשיכה להופיע כאן ואינה נעלמת לעולם.
+const RESERVED = new Set([
+  "id", "status", "source", "name", "phone", "email", "createdAt",
+  "note", "statusBy", "statusAt", "askedLabels",
+]);
+
+/**
+ * סדר התשובות להצגה: קודם השאלות כפי שהן בעמוד היום, אחר כך כותרות
+ * שהנרשם/ת ראה/תה בפועל, ולבסוף כל תשובה נוספת שנשמרה ברשומה.
+ */
+function answersOf(row, current) {
+  const labels = new Map();
+  const order = [];
+  const push = (key, label) => {
+    if (!key) return;
+    if (!labels.has(key)) order.push(key);
+    labels.set(key, label || labels.get(key) || key);
+  };
+  (current || []).forEach((q) => push(q.key, q.label));
+  (Array.isArray(row.askedLabels) ? row.askedLabels : []).forEach((x) => push(x?.key, x?.label));
+  Object.keys(row).forEach((k) => {
+    if (!RESERVED.has(k) && typeof row[k] === "string") push(k, labels.get(k));
+  });
+  return order.map((key) => ({ key, label: labels.get(key) || key, value: String(row[key] || "").trim() }));
+}
 
 const TONE = {
   gold: "bg-[#FDF6E7] text-[#7A5A18] border-[#E7CE92]",
@@ -42,9 +70,22 @@ export default function AmbassadorApplications() {
   const [busyId, setBusyId] = useState(null);
   const [onlyNew, setOnlyNew] = useState(false);
   const [err, setErr] = useState("");
+  // רשימת השאלות כפי שהיא בעמוד היום, כדי שהכותרות כאן יהיו מעודכנות
+  const [questions, setQuestions] = useState(DEFAULT_CONTENT.questions);
 
   const isStaff = role === "staff" || role === "admin";
   const isAdmin = role === "admin";
+
+  useEffect(() => {
+    if (!isStaff) return undefined;
+    let alive = true;
+    loadAmbassadorContent().then(({ content }) => {
+      if (alive) setQuestions(content.questions || DEFAULT_CONTENT.questions);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isStaff]);
 
   useEffect(() => {
     if (!isStaff) return undefined;
@@ -216,16 +257,16 @@ export default function AmbassadorApplications() {
 
                   {open && (
                     <div className="mt-3 space-y-3">
-                      {AMBASSADOR_QUESTIONS.map((q, i) => (
-                        <div key={q.key}>
+                      {answersOf(row, questions).map((a, i) => (
+                        <div key={a.key}>
                           <p className="mb-1 flex items-center gap-1.5 text-[11.5px] font-bold text-[#A8763A]">
                             <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#E8DCCB] text-[10px] text-[#5E4A3C]">
                               {i + 1}
                             </span>
-                            {q.label}
+                            {a.label}
                           </p>
                           <p className="whitespace-pre-line rounded-2xl bg-[#F5EFE6] px-3 py-2.5 text-[12.5px] leading-relaxed text-[#3A2E26]">
-                            {String(row[q.key] || "").trim() || "— לא נענה —"}
+                            {a.value || "— לא נענה —"}
                           </p>
                         </div>
                       ))}

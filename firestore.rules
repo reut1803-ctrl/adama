@@ -145,6 +145,15 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // The wording of the public ambassador page, edited from the
+    // dashboard. The page is open and has no sign-in, so it must be
+    // readable by anyone; only an admin may change it.
+    match /ambassador_settings/{id} {
+      allow get: if true;
+      allow list: if isStaff();
+      allow write: if isAdmin();
+    }
+
     // ---------------------------------------------------------------
     //  "ערב משדכים" - דף נחיתה עצמאי בנתיב /adama-event.
     //  הדף פתוח בלי התחברות, ולכן הכתיבה מותרת לאורח - בדיוק באותו
