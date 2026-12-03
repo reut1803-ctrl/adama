@@ -21,8 +21,17 @@ import { prettyPhone } from "@/components/crm/ui/CopyStaffButton";
 import { wasDroppedBefore, lastDropInfo } from "@/lib/crm/attention";
 
 // הודעת סיום אחידה להורדת תמונות, לשני סוגי הכרטיסים.
-function photoDownloadMessage({ done, failed, total }) {
+//
+// ההודעה מתארת את מה שבאמת קרה. אם הדפדפן רק פתח את התמונה בלשונית
+// במקום להוריד אותה, אסור שייכתב כאן "יורדת למכשיר": זו בדיוק ההבטחה
+// שלא התקיימה קודם.
+function photoDownloadMessage({ done, failed, opened = 0, total }) {
   if (done === 0) return "הורדת התמונות נכשלה, נסי שוב";
+  if (opened >= done) {
+    return done > 1
+      ? `${done} תמונות נפתחו בלשונית — אפשר לשמור אותן משם`
+      : "התמונה נפתחה בלשונית — אפשר לשמור אותה משם";
+  }
   if (failed > 0) return `${done} מתוך ${total} תמונות יורדות למכשיר`;
   return total > 1 ? `${total} תמונות יורדות למכשיר` : "התמונה יורדת למכשיר";
 }

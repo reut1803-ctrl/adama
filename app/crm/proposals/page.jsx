@@ -37,6 +37,7 @@ export default function ProposalsPage() {
   const selection = useCrmStore((s) => s.proposalSelection);
   const setSelection = useCrmStore((s) => s.setProposalSelection);
   const createProposal = useCrmStore((s) => s.createProposal);
+  const showToast = useCrmStore((s) => s.showToast);
   const proposals = useCrmStore((s) => s.proposals);
   const allCandidates = useCrmStore((s) => s.allCandidates);
   const candidates_ = useCrmStore((s) => s.candidates);
@@ -62,6 +63,14 @@ export default function ProposalsPage() {
   // שני הצדדים, ושוב בחלון האישור שלפני ההקמה.
   const [duplicateNotice, setDuplicateNotice] = useState(null);
   const [dismissedPair, setDismissedPair] = useState("");
+  // הזוג שההצעה עליו נשמרת ברגע זה.
+  //
+  // createProposal כותב למסד ורק אחר כך מנקה את הבחירה, אבל Firestore
+  // מכניס את ההצעה החדשה לרשימה המקומית כבר ברגע הכתיבה. בפער שבין
+  // השניים הבדיקה רצה כשההצעה החדשה כבר בפנים, ומתריעה על עצמה - וזו
+  // הייתה התראת השווא. הסימון הזה נרשם לפני הכתיבה, והבדיקה מדלגת
+  // עליו, כך שהיא שופטת אך ורק את מה שהיה לפני הרגע הזה.
+  const [creatingPair, setCreatingPair] = useState("");
 
   useEffect(() => {
     const { male, female } = selection;
@@ -75,7 +84,7 @@ export default function ProposalsPage() {
     }
 
     const pairKey = `${male}|${female}`;
-    if (pairKey === dismissedPair) {
+    if (pairKey === dismissedPair || pairKey === creatingPair) {
       setDuplicateNotice(null);
       return;
     }
@@ -99,7 +108,7 @@ export default function ProposalsPage() {
       dateMs: toMillis(source.createdAt),
       rationale: kind === "dropped" ? lastDropInfo(source, PROPOSAL_DROPPED)?.rationale || "" : "",
     });
-  }, [selection, proposals, dismissedPair]);
+  }, [selection, proposals, dismissedPair, creatingPair]);
 
   if (role !== "staff" && role !== "admin") {
     return <p className="px-4 py-10 text-center text-sm text-[#7C6E60]">אזור זה זמין לצוות בלבד</p>;
@@ -120,14 +129,29 @@ export default function ProposalsPage() {
   const sideReady = (sel, ext) => (sel === EXTERNAL ? !!ext?.name.trim() : !!sel);
   const canCreate = sideReady(selection.male, externalMale) && sideReady(selection.female, externalFemale);
 
-  const submitProposal = () => {
-    createProposal(selection.male, selection.female, rationale.trim(), {
-      male: selection.male === EXTERNAL ? externalMale : null,
-      female: selection.female === EXTERNAL ? externalFemale : null,
-    });
-    setRationale("");
-    setExternalMale(null);
-    setExternalFemale(null);
+  const submitProposal = async () => {
+    if (creatingPair) return;
+    // נרשם לפני הכתיבה, ולכן ההצעה שנוצרת עכשיו אינה יכולה להתריע על
+    // עצמה בפער שבין הכתיבה לבין ניקוי הבחירה.
+    setCreatingPair(`${selection.male}|${selection.female}`);
+    setDuplicateNotice(null);
+    try {
+      await createProposal(selection.male, selection.female, rationale.trim(), {
+        male: selection.male === EXTERNAL ? externalMale : null,
+        female: selection.female === EXTERNAL ? externalFemale : null,
+      });
+      // בהצלחה createProposal כבר ניקה את הבחירה בעצמו
+      setRationale("");
+      setExternalMale(null);
+      setExternalFemale(null);
+    } catch (err) {
+      // כישלון שתיקה הוא הדבר היחיד שגרוע מכישלון. הבחירה נשארת על
+      // המסך בדיוק כפי שהייתה, כדי שאפשר יהיה לנסות שוב בלי להרכיב
+      // את הזוג מחדש.
+      showToast(err?.message || "הקמת ההצעה נכשלה, אפשר לנסות שוב");
+    } finally {
+      setCreatingPair("");
+    }
   };
 
   // הצעה שירדה מהפרק יורדת מהלוח הפעיל מיד ועוברת להיסטוריה שבתחתית המסך.
@@ -211,7 +235,7 @@ export default function ProposalsPage() {
       <Button
         variant="primary"
         className="mt-3 w-full"
-        disabled={!canCreate}
+        disabled={!canCreate || !!creatingPair}
         onClick={() => {
           // זוג שכבר נוסה בעבר לא מוקם בלחיצה אחת: המערכת מבקשת אישור
           if (pastForSelection.length > 0) {
