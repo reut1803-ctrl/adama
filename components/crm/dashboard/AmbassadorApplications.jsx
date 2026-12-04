@@ -12,13 +12,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Users, MessageCircle, Phone, Mail, ChevronDown, AlertTriangle, Check, Loader2,
+  Archive, Undo2, Inbox,
 } from "lucide-react";
 import { useCrmStore } from "@/lib/crm/store";
 import { waDigits } from "@/components/crm/profiles/ProfileCard";
 import { prettyPhone } from "@/components/crm/ui/CopyStaffButton";
 import {
-  APPLICATION_STATUSES, statusLabel,
+  APPLICATION_STATUSES, statusLabel, isArchivedApplication,
   subscribeAmbassadorApplications, setApplicationStatus, setApplicationNote,
+  setApplicationArchived,
 } from "@/lib/crm/ambassadorApplications";
 import { DEFAULT_CONTENT, loadAmbassadorContent } from "@/lib/crm/ambassadorContent";
 
@@ -27,6 +29,7 @@ import { DEFAULT_CONTENT, loadAmbassadorContent } from "@/lib/crm/ambassadorCont
 const RESERVED = new Set([
   "id", "status", "source", "name", "phone", "email", "createdAt",
   "note", "statusBy", "statusAt", "askedLabels",
+  "archived", "archivedAt", "archivedBy",
 ]);
 
 /**
@@ -68,7 +71,9 @@ export default function AmbassadorApplications() {
   const [loaded, setLoaded] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [busyId, setBusyId] = useState(null);
-  const [onlyNew, setOnlyNew] = useState(false);
+  // פעילות או ארכיון. ברירת המחדל היא הרשימה הפעילה, כי זה המסך
+  // שמחכה לטיפול.
+  const [view, setView] = useState("active");
   const [err, setErr] = useState("");
   // רשימת השאלות כפי שהיא בעמוד היום, כדי שהכותרות כאן יהיו מעודכנות
   const [questions, setQuestions] = useState(DEFAULT_CONTENT.questions);
@@ -102,11 +107,13 @@ export default function AmbassadorApplications() {
     return stop;
   }, [isStaff]);
 
+  const active = useMemo(() => rows.filter((r) => !isArchivedApplication(r)), [rows]);
+  const archived = useMemo(() => rows.filter((r) => isArchivedApplication(r)), [rows]);
   const newCount = useMemo(
-    () => rows.filter((r) => (r.status || "pending") === "pending").length,
-    [rows]
+    () => active.filter((r) => (r.status || "pending") === "pending").length,
+    [active]
   );
-  const shown = onlyNew ? rows.filter((r) => (r.status || "pending") === "pending") : rows;
+  const shown = view === "archive" ? archived : active;
 
   if (!isStaff) return null;
 
@@ -115,10 +122,29 @@ export default function AmbassadorApplications() {
     setBusyId(row.id);
     setErr("");
     try {
-      await setApplicationStatus(row.id, status, googleUser?.email || "");
-      showToast(`${row.name} · ${statusLabel(status)}`);
+      const movedToArchive = await setApplicationStatus(row.id, status, googleUser?.email || "");
+      showToast(
+        movedToArchive
+          ? `${row.name} · ${statusLabel(status)} · עבר/ה לארכיון`
+          : `${row.name} · ${statusLabel(status)}`
+      );
     } catch (e) {
       setErr(`העדכון נכשל: ${e?.code || ""} ${e?.message || String(e)}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleArchive = async (row, next) => {
+    if (!isAdmin) return;
+    setBusyId(row.id);
+    setErr("");
+    try {
+      await setApplicationArchived(row.id, next, googleUser?.email || "");
+      showToast(next ? `${row.name} הועבר/ה לארכיון` : `${row.name} חזר/ה לרשימה הפעילה`);
+      if (next && openId === row.id) setOpenId(null);
+    } catch (e) {
+      setErr(`הפעולה נכשלה: ${e?.code || ""} ${e?.message || String(e)}`);
     } finally {
       setBusyId(null);
     }
@@ -164,22 +190,46 @@ export default function AmbassadorApplications() {
         <p className="mb-3 rounded-2xl bg-red-50 px-3 py-2 text-[12px] font-semibold text-[#C24545]">{err}</p>
       )}
 
-      {rows.length > 0 && (
-        <button
-          onClick={() => setOnlyNew((v) => !v)}
-          className="mb-2 w-full rounded-xl bg-[#F5EFE6] px-3 py-2 text-[11.5px] font-semibold text-[#7C6E60] transition active:scale-[0.99]"
-        >
-          {onlyNew
-            ? `מוצגות פניות חדשות בלבד · להצגת כל ${rows.length} הפניות`
-            : `מוצגות כל ${rows.length} הפניות · להצגת החדשות בלבד`}
-        </button>
-      )}
+      {/* פעילות מול ארכיון. המסך הראשי נשאר רק עם מה שמחכה לטיפול,
+          ומה שטופל ממשיך להיות זמין לצפייה - בלי שנמחק דבר. */}
+      <div className="mb-2.5 flex rounded-2xl border border-[#CCBDAB] bg-white p-1" role="tablist">
+        {[
+          ["active", "ממתינות לטיפול", Inbox, active.length],
+          ["archive", "ארכיון", Archive, archived.length],
+        ].map(([id, label, Icon, n]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={view === id}
+            onClick={() => {
+              setView(id);
+              setOpenId(null);
+            }}
+            className={`flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-[12.5px] font-bold transition ${
+              view === id ? "bg-[#844442] text-white shadow-sm" : "text-[#844442]"
+            }`}
+          >
+            <Icon size={14} strokeWidth={1.9} />
+            <span className="truncate">{label}</span>
+            <span
+              className={`rounded-full px-1.5 text-[11px] ${
+                view === id ? "bg-white/20 text-white" : "bg-[#F5EFE6] text-[#7C6E60]"
+              }`}
+            >
+              {n}
+            </span>
+          </button>
+        ))}
+      </div>
 
       {!blocked && loaded && shown.length === 0 ? (
-        <p className="rounded-3xl border border-[#CCBDAB] bg-white px-4 py-6 text-center text-[13px] text-[#7C6E60]">
-          {rows.length === 0
+        <p className="rounded-3xl border border-[#CCBDAB] bg-white px-4 py-6 text-center text-[13px] leading-relaxed text-[#7C6E60]">
+          {view === "archive"
+            ? "הארכיון ריק. פנייה שתסומן כאושר/ה או לא כעת, או שתועבר לכאן ידנית, תופיע כאן."
+            : rows.length === 0
             ? "עדיין אין פניות. מי שימלא את הטופס יופיע כאן."
-            : "אין פניות חדשות. כל מה שהגיע כבר טופל."}
+            : "אין פניות שממתינות לטיפול. הכול מסודר."}
         </p>
       ) : (
         <div className="space-y-3">
@@ -190,7 +240,9 @@ export default function AmbassadorApplications() {
               <div
                 key={row.id}
                 className={`overflow-hidden rounded-3xl border bg-white shadow-[0_4px_18px_rgba(58,51,53,0.06)] ${
-                  status === "pending" ? "border-2 border-[#D9A441]" : "border-[#CCBDAB]"
+                  status === "pending" && view !== "archive"
+                    ? "border-2 border-[#D9A441]"
+                    : "border-[#CCBDAB]"
                 }`}
               >
                 <div className="p-4">
@@ -204,6 +256,11 @@ export default function AmbassadorApplications() {
                       <p className="truncate text-[15px] font-bold text-[#3A2E26]">{row.name}</p>
                       {row.createdAt && (
                         <p className="mt-0.5 text-[11.5px] text-[#A2937F]">התקבל ב-{fmt(row.createdAt)}</p>
+                      )}
+                      {view === "archive" && row.archivedAt && (
+                        <p className="mt-0.5 text-[11.5px] text-[#A2937F]">
+                          הועבר לארכיון ב-{fmt(row.archivedAt)}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -280,25 +337,42 @@ export default function AmbassadorApplications() {
                 {isAdmin ? (
                   <div className="flex flex-wrap gap-1.5 border-t border-[#E8DCCB] bg-[#FBF7F1] px-4 py-3">
                     {APPLICATION_STATUSES.map((s) => {
-                      const active = s.id === status;
+                      const on = s.id === status;
                       return (
                         <button
                           key={s.id}
                           onClick={() => changeStatus(row, s.id)}
-                          disabled={busyId === row.id || active}
-                          className={`flex items-center gap-1 rounded-full border px-3 py-1.5 text-[12px] font-bold transition active:scale-95 disabled:opacity-100 ${
-                            active ? toneOf(s.id) : "border-[#D9CBB8] bg-white text-[#7C6E60]"
+                          disabled={busyId === row.id || on}
+                          className={`flex min-h-[34px] items-center gap-1 rounded-full border px-3 text-[12px] font-bold transition active:scale-95 disabled:opacity-100 ${
+                            on ? toneOf(s.id) : "border-[#D9CBB8] bg-white text-[#7C6E60]"
                           }`}
                         >
-                          {busyId === row.id && !active ? (
+                          {busyId === row.id && !on ? (
                             <Loader2 size={12} className="animate-spin" />
-                          ) : active ? (
+                          ) : on ? (
                             <Check size={12} strokeWidth={2.6} />
                           ) : null}
                           {s.label}
                         </button>
                       );
                     })}
+
+                    {/* השליטה הידנית: אפשר לסיים טיפול גם בלי להכריע
+                        בסטטוס, ואפשר להחזיר משם בכל רגע. */}
+                    <button
+                      onClick={() => toggleArchive(row, view !== "archive")}
+                      disabled={busyId === row.id}
+                      className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-2xl border border-[#D9CBB8] bg-white text-[12.5px] font-bold text-[#7C6E60] transition active:scale-[0.99] disabled:opacity-50"
+                    >
+                      {busyId === row.id ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : view === "archive" ? (
+                        <Undo2 size={13} />
+                      ) : (
+                        <Archive size={13} />
+                      )}
+                      {view === "archive" ? "החזרה לרשימה הפעילה" : "סיום טיפול · העברה לארכיון"}
+                    </button>
                   </div>
                 ) : (
                   <p className="border-t border-[#E8DCCB] bg-[#FBF7F1] px-4 py-2.5 text-[11.5px] text-[#A2937F]">
